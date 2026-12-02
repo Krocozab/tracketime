@@ -11,7 +11,8 @@
       "bundleIdentifier": "com.habittracker.app",
       "infoPlist": {
         "NSMicrophoneUsageDescription": "Это приложение использует микрофон для диктовки задач голосом",
-        "NSUserNotificationsUsageDescription": "Это приложение отправляет уведомления о задачах и напоминаниях"
+        "NSUserNotificationsUsageDescription": "Это приложение отправляет уведомления о задачах и напоминаниях",
+        "NSSpeechRecognitionUsageDescription": "Allow $(PRODUCT_NAME) to use speech recognition."
       }
     },
     "android": {
@@ -43,6 +44,17 @@
       ],
       "expo-router",
       "expo-status-bar"
-    ]
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "53211e76-5c48-4372-b0cc-63b76286f626"
+      }
+    },
+    "owner": "krocozab"
   }
 }
