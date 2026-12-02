@@ -6,7 +6,7 @@ on:
   workflow_dispatch:  # ручной запуск из Actions
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -44,12 +44,17 @@ jobs:
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
 
-      - name: Build APK
-        run: |
-          npx expo run:android --variant release
+      - name: Generate native Android code
+        run: npx expo prebuild --platform android --clean
         env:
-          ANDROID_HOME: ${{ env.ANDROID_HOME }}
+          NODE_OPTIONS: --max-old-space-size=4096
+
+      - name: Build APK with Gradle
+        run: cd android && ./gradlew assembleRelease -x lint -x test
+        env:
           JAVA_HOME: ${{ env.JAVA_HOME }}
+          ANDROID_HOME: ${{ env.ANDROID_HOME }}
+          NODE_OPTIONS: --max-old-space-size=4096
 
       - name: Find APK
         id: find_apk
