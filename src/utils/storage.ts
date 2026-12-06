@@ -73,10 +73,10 @@ export const storage = {
   async getSettings(): Promise<AppSettings> {
     try {
       const data = await AsyncStorage.getItem(SETTINGS_KEY);
-      return data ? { ...defaultSettings, ...JSON.parse(data) } : defaultSettings;
+      return data ? { ...defaultSettings, ...JSON.parse(data) } : { ...defaultSettings };
     } catch (error) {
       console.error('Error loading settings:', error);
-      return defaultSettings;
+      return { ...defaultSettings };
     }
   },
 

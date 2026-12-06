@@ -1,11 +1,11 @@
 import React from 'react';
-import { View, TouchableOpacity, StyleSheet, ViewStyle } from 'react-native';
-import { Colors, Spacing, BorderRadius } from '@/constants/colors';
+import { View, TouchableOpacity, ViewStyle } from 'react-native';
+import { Spacing, BorderRadius } from '@/constants/colors';
 import { useTheme } from '@/hooks/useTheme';
 
 interface CardProps {
   children: React.ReactNode;
-  style?: ViewStyle;
+  style?: ViewStyle | ViewStyle[];
   padding?: 'none' | 'sm' | 'md' | 'lg';
   elevation?: number;
   onPress?: () => void;
@@ -34,9 +34,9 @@ export const Card: React.FC<CardProps> = ({
     borderWidth: 1,
     borderColor: colors.border,
     shadowColor: colors.shadow,
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
     elevation,
   };
 
@@ -45,6 +45,7 @@ export const Card: React.FC<CardProps> = ({
       <TouchableOpacity
         style={[baseStyle, paddingStyles[padding], style]}
         activeOpacity={0.9}
+        onPress={onPress}
         {...props}
       >
         {children}

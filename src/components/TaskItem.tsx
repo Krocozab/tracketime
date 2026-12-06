@@ -1,7 +1,7 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ViewStyle, TextStyle } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Task, TaskType } from '@/types/task';
-import { Colors, Spacing, BorderRadius, FontSize, FontWeight } from '@/constants/colors';
+import { Spacing, BorderRadius, FontSize, FontWeight } from '@/constants/colors';
 import { useTheme } from '@/hooks/useTheme';
 import { dateUtils } from '@/utils/date';
 
@@ -13,22 +13,16 @@ interface TaskItemProps {
   showDelete?: boolean;
 }
 
-const typeIcons: Record<TaskType, string> = {
+const TYPE_ICONS: Record<TaskType, string> = {
   habit: '🌱',
   task: '📋',
   reminder: '⏰',
 };
 
-const typeLabels: Record<TaskType, string> = {
+const TYPE_LABELS: Record<TaskType, string> = {
   habit: 'Привычка',
   task: 'Задача',
   reminder: 'Напоминание',
-};
-
-const typeColors: Record<TaskType, string> = {
-  habit: '#10B981',
-  task: '#2563EB',
-  reminder: '#F59E0B',
 };
 
 export const TaskItem: React.FC<TaskItemProps> = ({
@@ -39,76 +33,60 @@ export const TaskItem: React.FC<TaskItemProps> = ({
   showDelete = false,
 }) => {
   const { colors } = useTheme();
-  const typeColor = typeColors[task.type];
-  const isOverdue = !task.completed && dateUtils.isPast(task.scheduledFor) && !dateUtils.isToday(task.scheduledFor);
-
-  const handlePress = () => {
-    if (onPress) onPress();
-  };
-
-  const handleToggle = () => {
-    onToggle();
-  };
-
-  const handleDelete = () => {
-    if (onDelete) onDelete();
-  };
+  const accent =
+    task.type === 'habit' ? colors.success : task.type === 'task' ? colors.primary : colors.warning;
+  const isOverdue =
+    !task.completed && dateUtils.isPast(task.scheduledFor) && !dateUtils.isToday(task.scheduledFor);
 
   return (
-    <TouchableOpacity
+    <View
       style={[
-        styles.container,
+        styles.card,
         {
           backgroundColor: colors.surface,
-          borderLeftColor: task.completed ? colors.success : typeColor,
-          opacity: task.completed ? 0.7 : 1,
+          borderColor: colors.border,
+          borderLeftColor: task.completed ? colors.success : accent,
         },
-        onPress && styles.pressable,
       ]}
-      onPress={handlePress}
-      activeOpacity={0.9}
     >
-      <View style={styles.leftSection}>
-        <TouchableOpacity
+      <TouchableOpacity
+        onPress={onToggle}
+        style={styles.checkHit}
+        activeOpacity={0.7}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: task.completed }}
+        accessibilityLabel={task.completed ? 'Отметить как невыполненное' : 'Отметить как выполненное'}
+      >
+        <View
           style={[
             styles.checkbox,
             {
-              backgroundColor: task.completed ? typeColor : 'transparent',
-              borderColor: task.completed ? typeColor : (isOverdue ? colors.error : colors.border),
+              borderColor: task.completed ? colors.success : isOverdue ? colors.error : colors.border,
+              backgroundColor: task.completed ? colors.success : 'transparent',
             },
           ]}
-          onPress={handleToggle}
-          activeOpacity={0.8}
-          accessibilityLabel={task.completed ? 'Отметить как невыполненное' : 'Отметить как выполненное'}
         >
-          {task.completed && (
-            <Text style={styles.checkmark}>✓</Text>
-          )}
-        </TouchableOpacity>
-      </View>
+          {task.completed ? <Text style={styles.checkmark}>✓</Text> : null}
+        </View>
+      </TouchableOpacity>
 
-      <View style={[styles.content, { flex: 1 }]}>
-        <View style={styles.header}>
-          <View style={styles.typeBadge}>
-            <Text style={[
-              styles.typeIcon,
-              { color: typeColor }
-            ]}>
-              {typeIcons[task.type]}
-            </Text>
-            <Text style={[
-              styles.typeLabel,
-              { color: typeColor }
-            ]}>
-              {typeLabels[task.type]}
+      <TouchableOpacity
+        style={styles.body}
+        onPress={onPress}
+        activeOpacity={0.7}
+        disabled={!onPress}
+        accessibilityRole={onPress ? 'button' : undefined}
+        accessibilityHint={onPress ? 'Открыть задачу для редактирования' : undefined}
+      >
+        <View style={styles.metaRow}>
+          <View style={[styles.typeBadge, { backgroundColor: `${accent}1F` }]}>
+            <Text style={[styles.typeText, { color: accent }]}>
+              {TYPE_ICONS[task.type]} {TYPE_LABELS[task.type]}
             </Text>
           </View>
-          
-          {task.reminderTime && (
-            <View style={styles.timeBadge}>
-              <Text style={styles.timeText}>🕐 {task.reminderTime}</Text>
-            </View>
-          )}
+          {task.reminderTime ? (
+            <Text style={[styles.timeText, { color: colors.textSecondary }]}>🕐 {task.reminderTime}</Text>
+          ) : null}
         </View>
 
         <Text
@@ -117,7 +95,7 @@ export const TaskItem: React.FC<TaskItemProps> = ({
             {
               color: colors.text,
               textDecorationLine: task.completed ? 'line-through' : 'none',
-              opacity: task.completed ? 0.6 : 1,
+              opacity: task.completed ? 0.55 : 1,
             },
           ]}
           numberOfLines={2}
@@ -125,7 +103,7 @@ export const TaskItem: React.FC<TaskItemProps> = ({
           {task.title}
         </Text>
 
-        {task.description && (
+        {task.description ? (
           <Text
             style={[
               styles.description,
@@ -135,160 +113,156 @@ export const TaskItem: React.FC<TaskItemProps> = ({
                 opacity: task.completed ? 0.5 : 1,
               },
             ]}
-            numberOfLines={1}
+            numberOfLines={2}
           >
             {task.description}
           </Text>
-        )}
+        ) : null}
 
         <View style={styles.footer}>
-          <Text style={[
-            styles.dateText,
-            {
-              color: isOverdue ? colors.error : colors.textMuted,
-              fontWeight: isOverdue ? FontWeight.semibold : FontWeight.regular,
-            },
-          ]}>
+          <Text
+            style={[
+              styles.dateText,
+              {
+                color: isOverdue ? colors.error : colors.textMuted,
+                fontWeight: isOverdue ? FontWeight.semibold : FontWeight.regular,
+              },
+            ]}
+            numberOfLines={1}
+          >
+            {isOverdue ? 'Просрочено · ' : ''}
             {dateUtils.getRelativeDayLabel(task.scheduledFor)}
-            {task.reminderTime && !dateUtils.isToday(task.scheduledFor) && `, ${task.reminderTime}`}
           </Text>
 
-          {task.repeat && (
-            <View style={styles.repeatBadge}>
-              <Text style={styles.repeatText}>🔄 {getRepeatLabel(task.repeat)}</Text>
-            </View>
-          )}
+          {task.repeat ? (
+            <Text style={[styles.repeatText, { color: colors.primary }]}>
+              🔄 {getRepeatLabel(task.repeat)}
+            </Text>
+          ) : null}
         </View>
-      </View>
+      </TouchableOpacity>
 
-      {showDelete && onDelete && (
+      {showDelete && onDelete ? (
         <TouchableOpacity
-          style={styles.deleteButton}
-          onPress={handleDelete}
+          style={styles.deleteHit}
+          onPress={onDelete}
           activeOpacity={0.7}
+          accessibilityRole="button"
           accessibilityLabel="Удалить задачу"
         >
           <Text style={styles.deleteIcon}>🗑</Text>
         </TouchableOpacity>
-      )}
-    </TouchableOpacity>
+      ) : null}
+    </View>
   );
 };
 
 function getRepeatLabel(repeat: Task['repeat']): string {
   switch (repeat) {
-    case 'daily': return 'Ежедневно';
-    case 'weekly': return 'Еженедельно';
-    case 'monthly': return 'Ежемесячно';
-    case 'custom': return 'По расписанию';
-    default: return '';
+    case 'daily':
+      return 'Ежедневно';
+    case 'weekly':
+      return 'Еженедельно';
+    case 'monthly':
+      return 'Ежемесячно';
+    case 'custom':
+      return 'По расписанию';
+    default:
+      return '';
   }
 }
 
 const styles = StyleSheet.create({
-  container: {
+  card: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    padding: Spacing.md,
+    paddingVertical: Spacing.sm + 2,
+    paddingRight: Spacing.sm + 2,
+    paddingLeft: Spacing.xs,
     borderRadius: BorderRadius.lg,
-    borderLeftWidth: 4,
     borderWidth: 1,
-    borderColor: Colors.light.border,
-    gap: Spacing.md,
-    minHeight: 72,
+    borderLeftWidth: 4,
   },
-  pressable: {},
-  leftSection: {
-    paddingTop: 2,
+  checkHit: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
   },
   checkbox: {
-    width: 24,
-    height: 24,
-    borderRadius: BorderRadius.full,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
   checkmark: {
     color: '#FFFFFF',
-    fontSize: FontSize.md,
+    fontSize: 15,
     fontWeight: FontWeight.bold,
   },
-  content: {
+  body: {
     flex: 1,
     minWidth: 0,
-    justifyContent: 'center',
+    paddingVertical: 2,
+    gap: 3,
   },
-  header: {
+  metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     gap: Spacing.sm,
-    marginBottom: Spacing.xs,
+    flexWrap: 'wrap',
   },
   typeBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
     paddingHorizontal: Spacing.sm,
     paddingVertical: 2,
     borderRadius: BorderRadius.full,
-    backgroundColor: Colors.light.surfaceSecondary,
   },
-  typeIcon: {
-    fontSize: FontSize.xs,
-  },
-  typeLabel: {
-    fontSize: FontSize.xs,
-    fontWeight: FontWeight.medium,
-  },
-  timeBadge: {
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 2,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.light.warningLight,
+  typeText: {
+    fontSize: 11,
+    fontWeight: FontWeight.semibold,
   },
   timeText: {
-    fontSize: FontSize.xs,
+    fontSize: 11,
     fontWeight: FontWeight.medium,
-    color: Colors.light.warning,
   },
   title: {
     fontSize: FontSize.md,
-    fontWeight: FontWeight.medium,
+    fontWeight: FontWeight.semibold,
     lineHeight: 22,
   },
   description: {
     fontSize: FontSize.sm,
-    lineHeight: 20,
-    marginTop: Spacing.xs,
+    lineHeight: 19,
   },
   footer: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: Spacing.sm,
+    gap: Spacing.sm,
+    marginTop: 2,
   },
   dateText: {
     fontSize: FontSize.xs,
-  },
-  repeatBadge: {
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 2,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.light.primaryLight,
+    flexShrink: 1,
   },
   repeatText: {
     fontSize: FontSize.xs,
     fontWeight: FontWeight.medium,
-    color: Colors.light.primary,
   },
-  deleteButton: {
-    padding: Spacing.sm,
+  deleteHit: {
+    width: 40,
+    height: 40,
     borderRadius: BorderRadius.md,
-    backgroundColor: Colors.light.errorLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: Spacing.xs,
+    marginTop: 2,
+    opacity: 0.75,
   },
   deleteIcon: {
-    fontSize: FontSize.md,
+    fontSize: 16,
   },
 });

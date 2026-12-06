@@ -1,292 +1,278 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, Switch, TouchableOpacity, Alert } from 'react-native';
-import { useRouter } from 'expo-router';
-import { Colors, Spacing, BorderRadius, FontSize, FontWeight } from '@/constants/colors';
+import React, { useCallback, useMemo, useState } from 'react';
+import {
+  Alert,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import Constants from 'expo-constants';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Spacing, BorderRadius, FontSize, FontWeight } from '@/constants/colors';
 import { useTheme } from '@/hooks/useTheme';
 import { useSettings } from '@/hooks/useSettings';
-import { storage } from '@/utils/storage';
+import { useApp, ThemeSetting } from '@/context/AppContext';
+import { notifications } from '@/utils/notifications';
+import { dateUtils } from '@/utils/date';
 import { Header } from '@/components/Header';
 import { Card } from '@/components/Card';
 import { Button } from '@/components/Button';
-import { EmptyState } from '@/components/EmptyState';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { DateTimePickerSheet } from '@/components/DateTimePickerSheet';
+
+const THEME_OPTIONS: { value: ThemeSetting; label: string; description: string; icon: string }[] = [
+  { value: 'light', label: 'Светлая', description: 'Всегда светлое оформление', icon: '☀️' },
+  { value: 'dark', label: 'Тёмная', description: 'Всегда тёмное оформление', icon: '🌙' },
+  { value: 'system', label: 'Как в системе', description: 'Следовать настройкам телефона', icon: '📱' },
+];
+
+type PermissionState = 'granted' | 'denied' | 'undetermined';
 
 export default function SettingsScreen() {
   const router = useRouter();
-  const { colors, themeMode, toggleTheme, setTheme } = useTheme();
+  const insets = useSafeAreaInsets();
+  const { colors, themeSetting, setTheme } = useTheme();
   const { settings, loading, updateSettings } = useSettings();
-  const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const { clearAllData } = useApp();
 
-  const handleThemeChange = async (theme: 'light' | 'dark' | 'system') => {
-    await setTheme(theme);
+  const [showTimePicker, setShowTimePicker] = useState(false);
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [permission, setPermission] = useState<PermissionState>('undetermined');
+
+  const refreshPermission = useCallback(async () => {
+    const status = await notifications.getPermissionStatus();
+    setPermission(status);
+    return status;
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      refreshPermission();
+    }, [refreshPermission])
+  );
+
+  const reminderTimeValue = useMemo(
+    () => dateUtils.combineDateAndTime(new Date(), settings.dailyReminderTime),
+    [settings.dailyReminderTime]
+  );
+
+  const handleNotificationsToggle = async (value: boolean) => {
+    await updateSettings({ notificationsEnabled: value });
+    const status = await refreshPermission();
+    if (value && status !== 'granted') {
+      Alert.alert(
+        'Разрешите уведомления',
+        'Android запросит разрешение. Если окно не появилось — включите уведомления для TrackTime в настройках телефона.'
+      );
+    }
+  };
+
+  const handleRequestPermission = async () => {
+    const granted = await notifications.ensurePermissions();
+    await refreshPermission();
+    if (!granted) {
+      Alert.alert(
+        'Нет разрешения',
+        'Откройте «Настройки телефона → Приложения → TrackTime → Уведомления» и разрешите их.'
+      );
+    }
+  };
+
+  const handleTestNotification = async () => {
+    const ok = await notifications.sendTestNotification();
+    if (ok) {
+      Alert.alert('Готово', 'Уведомление придёт через пару секунд. Сверните приложение, чтобы увидеть его.');
+    } else {
+      Alert.alert('Не удалось', 'Разрешите уведомления для приложения в настройках Android.');
+      await refreshPermission();
+    }
   };
 
   const handleClearData = async () => {
-    await storage.clearAll();
-    Alert.alert('Готово', 'Все данные удалены');
+    setShowClearConfirm(false);
+    await clearAllData();
+    Alert.alert('Готово', 'Все задачи и настройки удалены');
   };
 
   if (loading) {
     return (
-      <View style={[
-        styles.loadingContainer,
-        { backgroundColor: colors.background }
-      ]}>
-        <Text style={[
-          styles.loadingText,
-          { color: colors.textSecondary }
-        ]}>
-          Загрузка...
-        </Text>
+      <View style={[styles.loadingContainer, { backgroundColor: colors.background }]}>
+        <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Загрузка...</Text>
       </View>
     );
   }
 
+  const needsPermission = settings.notificationsEnabled && permission !== 'granted';
+
   return (
-    <View style={[
-      styles.container,
-      { backgroundColor: colors.background }
-    ]}>
-      <Header
-        title="Настройки"
-        leftAction={
-          <TouchableOpacity onPress={() => router.back()} style={styles.backButton} activeOpacity={0.7}>
-            <Text style={styles.backIcon}>←</Text>
-          </TouchableOpacity>
-        }
-      />
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <Header title="Настройки" showBack onBackPress={() => router.back()} />
 
       <ScrollView
         style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + Spacing.xl }]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Notifications Section */}
-        <Card style={styles.sectionCard}>
-          <View style={styles.sectionHeader}>
-            <Text style={[
-              styles.sectionTitle,
-              { color: colors.text }
-            ]}>
-              🔔 Уведомления
-            </Text>
-          </View>
-          
-          <View style={styles.settingRow}>
-            <View style={styles.settingInfo}>
-              <Text style={[
-                styles.settingLabel,
-                { color: colors.text }
-              ]}>
-                Push-уведомления
-              </Text>
-              <Text style={[
-                styles.settingDescription,
-                { color: colors.textSecondary }
-              ]}>
-                Получать напоминания о задачах и ежедневный отчет
+        <Card padding="none" style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>🔔 Уведомления</Text>
+
+          <View style={[styles.row, { borderTopColor: colors.divider }]}>
+            <View style={styles.rowInfo}>
+              <Text style={[styles.rowLabel, { color: colors.text }]}>Напоминания</Text>
+              <Text style={[styles.rowDescription, { color: colors.textSecondary }]}>
+                Задачи, привычки и ежедневный отчёт
               </Text>
             </View>
             <Switch
               value={settings.notificationsEnabled}
-              onValueChange={value => updateSettings({ notificationsEnabled: value })}
+              onValueChange={handleNotificationsToggle}
               trackColor={{ false: colors.border, true: colors.primary }}
-              thumbColor={settings.notificationsEnabled ? colors.primary : colors.textMuted}
+              thumbColor="#FFFFFF"
+              ios_backgroundColor={colors.border}
             />
           </View>
 
-          {settings.notificationsEnabled && (
-            <View style={styles.settingRow}>
-              <View style={styles.settingInfo}>
-                <Text style={[
-                  styles.settingLabel,
-                  { color: colors.text }
-                ]}>
-                  Ежедневное напоминание
-                </Text>
-                <Text style={[
-                  styles.settingDescription,
-                  { color: colors.textSecondary }
-                ]}>
-                  Время утреннего напоминания о планах на день
+          {settings.notificationsEnabled ? (
+            <TouchableOpacity
+              style={[styles.row, { borderTopColor: colors.divider }]}
+              onPress={() => setShowTimePicker(true)}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Изменить время ежедневного напоминания"
+            >
+              <View style={styles.rowInfo}>
+                <Text style={[styles.rowLabel, { color: colors.text }]}>Ежедневное напоминание</Text>
+                <Text style={[styles.rowDescription, { color: colors.textSecondary }]}>
+                  Утреннее напоминание о планах
                 </Text>
               </View>
-              <TouchableOpacity
-                style={[
-                  styles.timeButton,
-                  { backgroundColor: colors.surfaceSecondary, borderColor: colors.border }
-                ]}
-                onPress={() => {}}
-                activeOpacity={0.8}
-              >
-                <Text style={[
-                  styles.timeButtonText,
-                  { color: colors.text }
-                ]}>
-                  {settings.dailyReminderTime}
-                </Text>
-              </TouchableOpacity>
+              <View style={[styles.timePill, { backgroundColor: colors.surfaceSecondary }]}>
+                <Text style={[styles.timeText, { color: colors.text }]}>{settings.dailyReminderTime}</Text>
+                <Text style={[styles.chevron, { color: colors.textMuted }]}>›</Text>
+              </View>
+            </TouchableOpacity>
+          ) : null}
+
+          {needsPermission ? (
+            <View style={[styles.warning, { borderTopColor: colors.divider }]}>
+              <Text style={[styles.warningText, { color: colors.textSecondary }]}>
+                {permission === 'denied'
+                  ? 'Уведомления запрещены в настройках Android — напоминания не придут.'
+                  : 'Разрешите уведомления, чтобы получать напоминания.'}
+              </Text>
+              <Button title="Разрешить" variant="outline" size="sm" onPress={handleRequestPermission} />
             </View>
-          )}
+          ) : null}
+
+          {settings.notificationsEnabled && permission === 'granted' ? (
+            <View style={[styles.testRow, { borderTopColor: colors.divider }]}>
+              <Button
+                title="Проверить уведомление"
+                variant="ghost"
+                size="sm"
+                onPress={handleTestNotification}
+              />
+            </View>
+          ) : null}
         </Card>
 
-        {/* Appearance Section */}
-        <Card style={styles.sectionCard}>
-          <View style={styles.sectionHeader}>
-            <Text style={[
-              styles.sectionTitle,
-              { color: colors.text }
-            ]}>
-              🎨 Внешний вид
-            </Text>
-          </View>
-
-          <View style={styles.themeOptions}>
-            {(['light', 'dark', 'system'] as const).map(theme => (
+        <Card padding="none" style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>🎨 Внешний вид</Text>
+          {THEME_OPTIONS.map(option => {
+            const active = themeSetting === option.value;
+            return (
               <TouchableOpacity
-                key={theme}
-                style={[
-                  styles.themeOption,
-                  themeMode === theme && styles.themeOptionActive,
-                  { borderColor: themeMode === theme ? colors.primary : colors.border }
-                ]}
-                onPress={() => handleThemeChange(theme)}
-                activeOpacity={0.8}
+                key={option.value}
+                style={[styles.row, { borderTopColor: colors.divider }]}
+                onPress={() => setTheme(option.value)}
+                activeOpacity={0.7}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: active }}
               >
-                <View style={[
-                  styles.themeIcon,
-                  { backgroundColor: theme === 'light' ? colors.warningLight : theme === 'dark' ? colors.primaryLight : colors.successLight }
-                ]}>
-                  <Text style={{ fontSize: FontSize.lg }}>
-                    {theme === 'light' ? '☀️' : theme === 'dark' ? '🌙' : '📱'}
+                <View
+                  style={[
+                    styles.themeIcon,
+                    { backgroundColor: active ? `${colors.primary}1F` : colors.surfaceSecondary },
+                  ]}
+                >
+                  <Text style={styles.themeEmoji}>{option.icon}</Text>
+                </View>
+                <View style={styles.rowInfo}>
+                  <Text
+                    style={[
+                      styles.rowLabel,
+                      { color: active ? colors.primary : colors.text },
+                      active && styles.rowLabelActive,
+                    ]}
+                  >
+                    {option.label}
+                  </Text>
+                  <Text style={[styles.rowDescription, { color: colors.textSecondary }]}>
+                    {option.description}
                   </Text>
                 </View>
-                <Text style={[
-                  styles.themeLabel,
-                  { color: themeMode === theme ? colors.primary : colors.text }
-                ]}>
-                  {theme === 'light' ? 'Светлая' : theme === 'dark' ? 'Тёмная' : 'Системная'}
-                </Text>
-                {themeMode === theme && (
-                  <View style={styles.checkmark}>
-                    <Text style={{ color: colors.primary, fontSize: FontSize.md, fontWeight: FontWeight.bold }}>✓</Text>
-                  </View>
-                )}
+                {active ? <Text style={[styles.check, { color: colors.primary }]}>✓</Text> : null}
               </TouchableOpacity>
-            ))}
-          </View>
+            );
+          })}
         </Card>
 
-        {/* Data Section */}
-        <Card style={styles.sectionCard}>
-          <View style={styles.sectionHeader}>
-            <Text style={[
-              styles.sectionTitle,
-              { color: colors.text }
-            ]}>
-              💾 Данные
-            </Text>
-          </View>
-
+        <Card padding="none" style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>💾 Данные</Text>
           <TouchableOpacity
-            style={[
-              styles.dangerButton,
-              { backgroundColor: colors.errorLight, borderColor: colors.error }
-            ]}
+            style={[styles.row, styles.dangerRow, { borderTopColor: colors.divider }]}
             onPress={() => setShowClearConfirm(true)}
-            activeOpacity={0.8}
+            activeOpacity={0.7}
+            accessibilityRole="button"
           >
-            <Text style={styles.dangerIcon}>🗑️</Text>
-            <View style={styles.dangerTextContainer}>
-              <Text style={[
-                styles.dangerLabel,
-                { color: colors.error }
-              ]}>
-                Очистить все данные
-              </Text>
-              <Text style={[
-                styles.dangerDescription,
-                { color: colors.textMuted }
-              ]}>
-                Удалить все задачи, привычки и настройки (нельзя отменить)
+            <View style={[styles.themeIcon, { backgroundColor: colors.errorLight }]}>
+              <Text style={styles.themeEmoji}>🗑️</Text>
+            </View>
+            <View style={styles.rowInfo}>
+              <Text style={[styles.rowLabel, { color: colors.error }]}>Очистить все данные</Text>
+              <Text style={[styles.rowDescription, { color: colors.textSecondary }]}>
+                Удалить задачи, историю и настройки
               </Text>
             </View>
           </TouchableOpacity>
         </Card>
 
-        {/* About Section */}
-        <Card style={styles.sectionCard}>
-          <View style={styles.sectionHeader}>
-            <Text style={[
-              styles.sectionTitle,
-              { color: colors.text }
-            ]}>
-              ℹ️ О приложении
+        <Card padding="none" style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>ℹ️ О приложении</Text>
+          <View style={styles.about}>
+            <Text style={[styles.aboutLine, { color: colors.textSecondary }]}>
+              TrackTime · версия {Constants.expoConfig?.version ?? '1.1.0'}
             </Text>
-          </View>
-
-          <View style={styles.aboutInfo}>
-            <Text style={[
-              styles.aboutLabel,
-              { color: colors.textSecondary }
-            ]}>
-              Версия 1.0.0
-            </Text>
-            <Text style={[
-              styles.aboutLabel,
-              { color: colors.textSecondary }
-            ]}>
+            <Text style={[styles.aboutLine, { color: colors.textSecondary }]}>
               Трекер привычек и задач
             </Text>
-            <Text style={[
-              styles.aboutLabel,
-              { color: colors.textSecondary }
-            ]}>
-              Данные хранятся локально на устройстве
+            <Text style={[styles.aboutLine, { color: colors.textSecondary }]}>
+              Данные хранятся только на этом устройстве
             </Text>
           </View>
         </Card>
-
-        <View style={styles.bottomSpacer} />
       </ScrollView>
 
-      {showClearConfirm && (
-        <View style={styles.modalOverlay}>
-          <View style={[
-            styles.confirmModal,
-            { backgroundColor: colors.surface }
-          ]}>
-            <Text style={[
-              styles.confirmTitle,
-              { color: colors.text }
-            ]}>
-              Удалить все данные?
-            </Text>
-            <Text style={[
-              styles.confirmMessage,
-              { color: colors.textSecondary }
-            ]}>
-              Это действие удалит все ваши задачи, привычки, историю и настройки. Отменить это действие будет невозможно.
-            </Text>
-            <View style={styles.confirmButtons}>
-              <Button
-                title="Отмена"
-                variant="outline"
-                onPress={() => setShowClearConfirm(false)}
-                style={styles.confirmCancel}
-              />
-              <Button
-                title="Удалить всё"
-                variant="danger"
-                onPress={async () => {
-                  await handleClearData();
-                  setShowClearConfirm(false);
-                }}
-                style={styles.confirmDelete}
-              />
-            </View>
-          </View>
-        </View>
-      )}
+      <DateTimePickerSheet
+        visible={showTimePicker}
+        mode="time"
+        value={reminderTimeValue}
+        onClose={() => setShowTimePicker(false)}
+        onConfirm={selected => updateSettings({ dailyReminderTime: dateUtils.formatTime(selected) })}
+      />
+
+      <ConfirmDialog
+        visible={showClearConfirm}
+        title="Удалить все данные?"
+        message="Все задачи, привычки, история и настройки будут удалены. Отменить это действие нельзя."
+        confirmLabel="Удалить всё"
+        destructive
+        onCancel={() => setShowClearConfirm(false)}
+        onConfirm={handleClearData}
+      />
     </View>
   );
 }
@@ -308,162 +294,97 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: Spacing.md,
-    gap: Spacing.lg,
-    paddingBottom: Spacing.xl,
+    gap: Spacing.md,
   },
-  backButton: {
-    padding: Spacing.xs,
-  },
-  backIcon: {
-    fontSize: FontSize.xl,
-    fontWeight: FontWeight.bold,
-    color: Colors.light.text,
-  },
-  sectionCard: {
-    padding: 0,
-  },
-  sectionHeader: {
-    paddingHorizontal: Spacing.md,
-    paddingTop: Spacing.md,
-    paddingBottom: Spacing.sm,
+  section: {
+    overflow: 'hidden',
   },
   sectionTitle: {
     fontSize: FontSize.md,
     fontWeight: FontWeight.bold,
+    paddingHorizontal: Spacing.md,
+    paddingTop: Spacing.md,
+    paddingBottom: Spacing.sm,
   },
-  settingRow: {
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: Spacing.md,
     paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: Colors.light.divider,
+    paddingVertical: Spacing.sm + 4,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
-  settingInfo: {
+  rowInfo: {
     flex: 1,
-    gap: Spacing.xs,
+    gap: 2,
   },
-  settingLabel: {
+  rowLabel: {
     fontSize: FontSize.md,
     fontWeight: FontWeight.medium,
   },
-  settingDescription: {
-    fontSize: FontSize.sm,
+  rowLabelActive: {
+    fontWeight: FontWeight.bold,
   },
-  timeButton: {
+  rowDescription: {
+    fontSize: FontSize.xs,
+    lineHeight: 17,
+  },
+  timePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    minWidth: 80,
-    alignItems: 'center',
+    borderRadius: BorderRadius.full,
   },
-  timeButtonText: {
+  timeText: {
     fontSize: FontSize.md,
     fontWeight: FontWeight.semibold,
   },
-  themeOptions: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-    padding: Spacing.md,
+  chevron: {
+    fontSize: FontSize.lg,
+    fontWeight: FontWeight.bold,
   },
-  themeOption: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+  warning: {
     gap: Spacing.sm,
+    paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.md,
-    paddingHorizontal: Spacing.sm,
-    borderRadius: BorderRadius.md,
-    borderWidth: 2,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    alignItems: 'flex-start',
   },
-  themeOptionActive: {
-    backgroundColor: Colors.light.primaryLight,
+  warningText: {
+    fontSize: FontSize.xs,
+    lineHeight: 18,
+  },
+  testRow: {
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    alignItems: 'flex-start',
   },
   themeIcon: {
     width: 40,
     height: 40,
-    borderRadius: BorderRadius.full,
+    borderRadius: BorderRadius.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  themeLabel: {
-    fontSize: FontSize.sm,
-    fontWeight: FontWeight.medium,
-  },
-  checkmark: {
-    marginLeft: Spacing.xs,
-  },
-  dangerButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-    padding: Spacing.md,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    marginHorizontal: Spacing.md,
-    marginBottom: Spacing.md,
-  },
-  dangerIcon: {
+  themeEmoji: {
     fontSize: FontSize.lg,
   },
-  dangerTextContainer: {
-    flex: 1,
+  check: {
+    fontSize: FontSize.lg,
+    fontWeight: FontWeight.bold,
+  },
+  dangerRow: {
+    paddingVertical: Spacing.md,
+  },
+  about: {
     gap: Spacing.xs,
-  },
-  dangerLabel: {
-    fontSize: FontSize.md,
-    fontWeight: FontWeight.medium,
-  },
-  dangerDescription: {
-    fontSize: FontSize.sm,
-  },
-  aboutInfo: {
     paddingHorizontal: Spacing.md,
     paddingBottom: Spacing.md,
-    gap: Spacing.xs,
   },
-  aboutLabel: {
+  aboutLine: {
     fontSize: FontSize.sm,
-  },
-  bottomSpacer: {
-    height: 20,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: Colors.light.overlay,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.md,
-  },
-  confirmModal: {
-    width: '100%',
-    maxWidth: 320,
-    borderRadius: BorderRadius.xl,
-    padding: Spacing.lg,
-    gap: Spacing.md,
-  },
-  confirmTitle: {
-    fontSize: FontSize.xl,
-    fontWeight: FontWeight.bold,
-    textAlign: 'center',
-  },
-  confirmMessage: {
-    fontSize: FontSize.md,
-    textAlign: 'center',
-    lineHeight: 24,
-  },
-  confirmButtons: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-    marginTop: Spacing.md,
-  },
-  confirmCancel: {
-    flex: 1,
-  },
-  confirmDelete: {
-    flex: 1,
   },
 });

@@ -1,6 +1,6 @@
 import React from 'react';
-import { TextInput, View, Text, StyleSheet } from 'react-native';
-import { Colors, Spacing, BorderRadius, FontSize, FontWeight } from '@/constants/colors';
+import { TextInput, View, Text } from 'react-native';
+import { Spacing, BorderRadius, FontSize, FontWeight } from '@/constants/colors';
 import { useTheme } from '@/hooks/useTheme';
 
 interface InputProps extends React.ComponentPropsWithoutRef<typeof TextInput> {
@@ -13,74 +13,58 @@ interface InputProps extends React.ComponentPropsWithoutRef<typeof TextInput> {
 }
 
 export const Input = React.forwardRef<any, InputProps>(
-  (
-    {
-      label,
-      error,
-      helperText,
-      leftIcon,
-      rightIcon,
-      containerStyle,
-      style,
-      ...props
-    },
-    ref
-  ) => {
+  ({ label, error, helperText, leftIcon, rightIcon, containerStyle, style, ...props }, ref) => {
     const { colors } = useTheme();
     const hasError = !!error;
-
-    const borderColor = hasError ? colors.error : colors.border;
-
-    const inputStyle = [
-      {
-        flex: 1,
-        paddingVertical: Spacing.sm,
-        paddingHorizontal: Spacing.md,
-        minHeight: 48,
-        color: colors.text,
-        fontSize: FontSize.md,
-      },
-      style,
-    ];
+    const isMultiline = !!props.multiline;
 
     return (
       <View style={[{ gap: Spacing.xs, width: '100%' }, containerStyle]}>
-        {label && (
+        {label ? (
           <Text style={{ fontSize: FontSize.sm, fontWeight: FontWeight.medium, color: colors.textSecondary }}>
             {label}
           </Text>
-        )}
-        <View style={[
-          {
+        ) : null}
+        <View
+          style={{
             flexDirection: 'row',
-            alignItems: 'center',
+            alignItems: isMultiline ? 'flex-start' : 'center',
             borderWidth: 1,
-            borderColor,
+            borderColor: hasError ? colors.error : colors.border,
             borderRadius: BorderRadius.md,
-            backgroundColor: colors.surface,
-          }
-        ]}>
-          {leftIcon && (
-            <View style={{ paddingHorizontal: Spacing.md }}>
-              {leftIcon}
-            </View>
-          )}
+            backgroundColor: colors.surfaceSecondary,
+          }}
+        >
+          {leftIcon ? (
+            <View style={{ paddingLeft: Spacing.md, paddingTop: isMultiline ? Spacing.md : 0 }}>{leftIcon}</View>
+          ) : null}
           <TextInput
             ref={ref}
-            style={inputStyle}
+            style={[
+              {
+                flex: 1,
+                paddingVertical: Spacing.sm + 2,
+                paddingHorizontal: Spacing.md,
+                minHeight: 48,
+                color: colors.text,
+                fontSize: FontSize.md,
+              },
+              isMultiline && { minHeight: 96, textAlignVertical: 'top' },
+              style,
+            ]}
+            placeholderTextColor={colors.textMuted}
             selectionColor={colors.primary}
             {...props}
           />
-          {rightIcon && (
-            <View style={{ paddingHorizontal: Spacing.md }}>
-              {rightIcon}
-            </View>
-          )}
+          {rightIcon ? <View style={{ paddingRight: Spacing.md }}>{rightIcon}</View> : null}
         </View>
-        {error && <Text style={{ fontSize: FontSize.xs, color: colors.error }}>{error}</Text>}
-        {helperText && !error && <Text style={{ fontSize: FontSize.xs, color: colors.textMuted }}>{helperText}</Text>}
+        {error ? (
+          <Text style={{ fontSize: FontSize.xs, color: colors.error }}>{error}</Text>
+        ) : helperText ? (
+          <Text style={{ fontSize: FontSize.xs, color: colors.textMuted }}>{helperText}</Text>
+        ) : null}
       </View>
-    )
+    );
   }
 );
 

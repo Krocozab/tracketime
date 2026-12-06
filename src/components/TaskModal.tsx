@@ -1,34 +1,49 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform, Alert } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Task, TaskType } from '@/types/task';
-import { Colors, Spacing, BorderRadius, FontSize, FontWeight } from '@/constants/colors';
+import { Spacing, BorderRadius, FontSize, FontWeight } from '@/constants/colors';
 import { useTheme } from '@/hooks/useTheme';
 import { Button } from './Button';
 import { Input } from './Input';
-import { Card } from './Card';
+import { DateTimePickerSheet } from './DateTimePickerSheet';
 import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
 import { dateUtils, parseISO } from '@/utils/date';
 
-interface TaskModalProps {
+export interface TaskModalProps {
   visible: boolean;
   onClose: () => void;
-  onSave: (task: Omit<Task, 'id' | 'createdAt' | 'completed' | 'completedAt'>) => void;
+  onSave: (
+    task: Omit<Task, 'id' | 'createdAt' | 'completed' | 'completedAt'>
+  ) => void | Promise<void>;
   initialTask?: Task | null;
   editing?: boolean;
 }
 
-const TASK_TYPES: { value: TaskType; label: string; icon: string; color: string }[] = [
-  { value: 'habit', label: 'Привычка', icon: '🌱', color: '#10B981' },
-  { value: 'task', label: 'Задача', icon: '📋', color: '#2563EB' },
-  { value: 'reminder', label: 'Напоминание', icon: '⏰', color: '#F59E0B' },
+const TASK_TYPES: { value: TaskType; label: string; icon: string }[] = [
+  { value: 'habit', label: 'Привычка', icon: '🌱' },
+  { value: 'task', label: 'Задача', icon: '📋' },
+  { value: 'reminder', label: 'Напоминание', icon: '⏰' },
 ];
 
-const REPEAT_OPTIONS = [
+const REPEAT_OPTIONS: { value: Task['repeat']; label: string }[] = [
   { value: undefined, label: 'Не повторять' },
-  { value: 'daily', label: 'Ежедневно' },
-  { value: 'weekly', label: 'Еженедельно' },
-  { value: 'monthly', label: 'Ежемесячно' },
+  { value: 'daily', label: 'Каждый день' },
+  { value: 'weekly', label: 'Каждую неделю' },
+  { value: 'monthly', label: 'Каждый месяц' },
 ];
+
+const DEFAULT_TIME = '09:00';
 
 export const TaskModal: React.FC<TaskModalProps> = ({
   visible,
@@ -38,614 +53,498 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   editing = false,
 }) => {
   const { colors } = useTheme();
-  const { isListening, transcript, error, startListening, stopListening, clearTranscript } = useSpeechRecognition();
+  const insets = useSafeAreaInsets();
+  const {
+    isListening,
+    transcript,
+    error: speechError,
+    startListening,
+    stopListening,
+    clearTranscript,
+  } = useSpeechRecognition();
 
-  const [title, setTitle] = useState(() => initialTask?.title || '');
-  const [description, setDescription] = useState(() => initialTask?.description || '');
-  const [type, setType] = useState<TaskType>(() => initialTask?.type || 'task');
-  const [date, setDate] = useState(() => initialTask ? dateUtils.getDayKey(initialTask.scheduledFor) : dateUtils.getDayKey(new Date()));
-  const [time, setTime] = useState(() => initialTask?.reminderTime || '09:00');
-  const [repeat, setRepeat] = useState<Task['repeat']>(() => initialTask?.repeat);
-  const [showTimePicker, setShowTimePicker] = useState(false);
+  const [title, setTitle] = useState(initialTask?.title ?? '');
+  const [description, setDescription] = useState(initialTask?.description ?? '');
+  const [type, setType] = useState<TaskType>(initialTask?.type ?? 'task');
+  const [date, setDate] = useState(() =>
+    initialTask ? dateUtils.getDayKey(initialTask.scheduledFor) : dateUtils.getDayKey(new Date())
+  );
+  const [time, setTime] = useState(() =>
+    initialTask
+      ? initialTask.reminderTime || dateUtils.formatTime(initialTask.scheduledFor)
+      : DEFAULT_TIME
+  );
+  const [repeat, setRepeat] = useState<Task['repeat']>(initialTask?.repeat);
   const [showDatePicker, setShowDatePicker] = useState(false);
+  const [showTimePicker, setShowTimePicker] = useState(false);
+  const [saving, setSaving] = useState(false);
 
-  // Reset form when initialTask or editing changes
-  useEffect(() => {
-    let mounted = true;
-    if (initialTask) {
-      if (mounted) {
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setTitle(initialTask.title);
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setDescription(initialTask.description || '');
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setType(initialTask.type);
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setDate(dateUtils.getDayKey(initialTask.scheduledFor));
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setTime(initialTask.reminderTime || '09:00');
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setRepeat(initialTask.repeat);
-      }
-    } else {
-      if (mounted) {
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setTitle('');
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setDescription('');
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setType('task');
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setDate(dateUtils.getDayKey(new Date()));
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setTime('09:00');
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setRepeat(undefined);
-      }
-    }
-    return () => { mounted = false; };
-  }, [initialTask, editing]);
+  const dateValue = useMemo(() => parseISO(date), [date]);
+  const timeValue = useMemo(
+    () => dateUtils.combineDateAndTime(parseISO(date), time),
+    [date, time]
+  );
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!title.trim()) {
-      Alert.alert('Ошибка', 'Введите название задачи');
+      Alert.alert('Нужно название', 'Введите название задачи или привычки');
       return;
     }
 
-    const scheduledFor = dateUtils.combineDateAndTime(
-      parseISO(date),
-      time
-    );
-
-    onSave({
-      title: title.trim(),
-      description: description.trim() || undefined,
-      type,
-      scheduledFor: scheduledFor.toISOString(),
-      repeat,
-      reminderTime: type === 'reminder' ? time : undefined,
-    });
-    onClose();
+    const scheduledFor = dateUtils.combineDateAndTime(parseISO(date), time);
+    setSaving(true);
+    try {
+      await onSave({
+        title: title.trim(),
+        description: description.trim() || undefined,
+        type,
+        scheduledFor: scheduledFor.toISOString(),
+        repeat,
+        reminderTime: time,
+      });
+      onClose();
+    } catch (error) {
+      console.warn('Could not save task:', error);
+      Alert.alert('Ошибка', 'Не удалось сохранить задачу. Попробуйте ещё раз.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleVoiceInput = async () => {
     if (isListening) {
       await stopListening();
-      if (transcript) {
-        setTitle(prev => prev + (prev ? ' ' : '') + transcript);
-        clearTranscript();
+      const text = transcript.trim();
+      if (text) {
+        setTitle(prev => (prev.trim() ? `${prev.trim()} ${text}` : text));
       }
+      clearTranscript();
     } else {
       await startListening();
     }
   };
 
-  if (!visible) return null;
-
   return (
-    <KeyboardAvoidingView
-      style={styles.modalContainer}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+      statusBarTranslucent
     >
-      <View style={[
-        styles.modal,
-        { backgroundColor: colors.surface }
-      ]}>
-        <View style={styles.modalHeader}>
-          <Text style={[
-            styles.modalTitle,
-            { color: colors.text }
-          ]}>
-            {editing ? 'Редактировать' : 'Новая задача'}
-          </Text>
-          <TouchableOpacity onPress={onClose} style={styles.closeButton} activeOpacity={0.7}>
-            <Text style={styles.closeIcon}>✕</Text>
-          </TouchableOpacity>
-        </View>
+      <View style={styles.root}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Закрыть" />
 
-        <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
-          <View style={styles.section}>
-            <Text style={[
-              styles.sectionTitle,
-              { color: colors.text }
-            ]}>
-              Тип задачи
-            </Text>
-            <View style={styles.typeSelector}>
-              {TASK_TYPES.map(t => (
-                <TouchableOpacity
-                  key={t.value}
-                  style={[
-                    styles.typeButton,
-                    type === t.value && { borderColor: t.color, backgroundColor: t.color + '20' },
-                  ]}
-                  onPress={() => setType(t.value)}
-                  activeOpacity={0.8}
-                >
-                  <Text style={{ fontSize: FontSize.xl }}>{t.icon}</Text>
-                  <Text style={[
-                    styles.typeButtonLabel,
-                    type === t.value ? { color: t.color, fontWeight: FontWeight.bold } : { color: colors.textSecondary }
-                  ]}>
-                    {t.label}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </View>
+        <KeyboardAvoidingView
+          behavior="padding"
+          style={styles.keyboardView}
+          pointerEvents="box-none"
+        >
+          <View
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: colors.surface,
+                paddingBottom: Math.max(insets.bottom, Spacing.sm),
+              },
+            ]}
+          >
+            <View style={[styles.grabber, { backgroundColor: colors.border }]} />
 
-          <View style={styles.section}>
-            <Input
-              label="Название"
-              placeholder="Например: Утренняя пробежка"
-              value={title}
-              onChangeText={setTitle}
-              leftIcon={<Text style={styles.inputIcon}>📝</Text>}
-              rightIcon={
-                <TouchableOpacity onPress={handleVoiceInput} activeOpacity={0.7}>
-                  <Text style={[
-                    styles.micButton,
-                    isListening && { backgroundColor: colors.error + '20' }
-                  ]}>
-                    {isListening ? '🔴' : '🎤'}
-                  </Text>
-                </TouchableOpacity>
-              }
-              autoFocus={!editing}
-            />
-            {isListening && (
-              <Text style={[
-                styles.listeningText,
-                { color: colors.primary }
-              ]}>
-                Слушаю... «{transcript}»
+            <View style={styles.header}>
+              <Text style={[styles.headerTitle, { color: colors.text }]}>
+                {editing ? 'Редактировать' : 'Новая задача'}
               </Text>
-            )}
-            {error && (
-              <Text style={[
-                styles.errorText,
-                { color: colors.error }
-              ]}>
-                {error}
-              </Text>
-            )}
-          </View>
-
-          <View style={styles.section}>
-            <Input
-              label="Описание (необязательно)"
-              placeholder="Детали задачи..."
-              value={description}
-              onChangeText={setDescription}
-              leftIcon={<Text style={styles.inputIcon}>📄</Text>}
-              multiline
-              numberOfLines={3}
-            />
-          </View>
-
-          <View style={styles.section}>
-            <Text style={[
-              styles.sectionTitle,
-              { color: colors.text }
-            ]}>
-              Дата и время
-            </Text>
-            <View style={styles.datetimeRow}>
               <TouchableOpacity
-                style={[
-                  styles.datetimeButton,
-                  { backgroundColor: colors.surfaceSecondary, borderColor: colors.border }
-                ]}
-                onPress={() => setShowDatePicker(true)}
-                activeOpacity={0.8}
+                onPress={onClose}
+                style={[styles.closeButton, { backgroundColor: colors.surfaceSecondary }]}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="Закрыть"
               >
-                <Text style={styles.datetimeIcon}>📅</Text>
-                <View>
-                  <Text style={[
-                    styles.datetimeLabel,
-                    { color: colors.textMuted }
-                  ]}>
-                    Дата
-                  </Text>
-                  <Text style={[
-                    styles.datetimeValue,
-                    { color: colors.text }
-                  ]}>
-                    {dateUtils.formatDate(date, 'd MMMM yyyy')}
-                  </Text>
-                </View>
+                <Text style={[styles.closeIcon, { color: colors.textSecondary }]}>✕</Text>
               </TouchableOpacity>
-              {(type === 'reminder' || type === 'task') && (
-                <TouchableOpacity
-                  style={[
-                    styles.datetimeButton,
-                    { backgroundColor: colors.surfaceSecondary, borderColor: colors.border }
-                  ]}
-                  onPress={() => setShowTimePicker(true)}
-                  activeOpacity={0.8}
-                >
-                  <Text style={styles.datetimeIcon}>🕐</Text>
-                  <View>
-                    <Text style={[
-                      styles.datetimeLabel,
-                      { color: colors.textMuted }
-                    ]}>
-                      Время
-                    </Text>
-                    <Text style={[
-                      styles.datetimeValue,
-                      { color: colors.text }
-                    ]}>
-                      {time}
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-              )}
             </View>
-          </View>
 
-          <View style={styles.section}>
-            <Text style={[
-              styles.sectionTitle,
-              { color: colors.text }
-            ]}>
-              Повторение
-            </Text>
-            <View style={styles.repeatSelector}>
-              {REPEAT_OPTIONS.map(opt => (
+            <ScrollView
+              style={styles.scroll}
+              contentContainerStyle={styles.scrollContent}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+              showsVerticalScrollIndicator={false}
+            >
+              <View style={styles.section}>
+                <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Тип</Text>
+                <View style={styles.typeRow}>
+                  {TASK_TYPES.map(item => {
+                    const active = type === item.value;
+                    const accent =
+                      item.value === 'habit'
+                        ? colors.success
+                        : item.value === 'task'
+                          ? colors.primary
+                          : colors.warning;
+                    return (
+                      <TouchableOpacity
+                        key={item.value}
+                        style={[
+                          styles.typeButton,
+                          {
+                            backgroundColor: active ? `${accent}1F` : colors.surfaceSecondary,
+                            borderColor: active ? accent : colors.border,
+                          },
+                        ]}
+                        onPress={() => setType(item.value)}
+                        activeOpacity={0.8}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: active }}
+                      >
+                        <Text style={styles.typeIcon}>{item.icon}</Text>
+                        <Text
+                          style={[
+                            styles.typeLabel,
+                            { color: active ? accent : colors.textSecondary },
+                            active && styles.typeLabelActive,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {item.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View style={styles.section}>
+                <Input
+                  label="Название"
+                  placeholder="Например: Утренняя пробежка"
+                  value={title}
+                  onChangeText={setTitle}
+                  returnKeyType="done"
+                  maxLength={120}
+                />
+
                 <TouchableOpacity
-                  key={opt.value || 'none'}
                   style={[
-                    styles.repeatButton,
-                    repeat === opt.value && { borderColor: colors.primary, backgroundColor: colors.primaryLight },
+                    styles.voiceButton,
+                    {
+                      backgroundColor: isListening ? `${colors.error}1F` : colors.surfaceSecondary,
+                      borderColor: isListening ? colors.error : colors.border,
+                    },
                   ]}
-                  onPress={() => setRepeat(opt.value as Task['repeat'])}
+                  onPress={handleVoiceInput}
                   activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityLabel={isListening ? 'Остановить диктовку' : 'Продиктовать задачу'}
                 >
-                  <Text style={[
-                    styles.repeatButtonLabel,
-                    repeat === opt.value ? { color: colors.primary, fontWeight: FontWeight.bold } : { color: colors.text }
-                  ]}>
-                    {opt.label}
+                  <Text style={styles.voiceIcon}>{isListening ? '🔴' : '🎤'}</Text>
+                  <Text style={[styles.voiceLabel, { color: isListening ? colors.error : colors.text }]}>
+                    {isListening ? 'Идёт запись — нажмите, чтобы вставить' : 'Продиктовать голосом'}
                   </Text>
                 </TouchableOpacity>
-              ))}
+
+                {isListening ? (
+                  <Text style={[styles.hint, { color: colors.primary }]} numberOfLines={3}>
+                    «{transcript || 'Слушаю...'}»
+                  </Text>
+                ) : null}
+                {speechError ? (
+                  <Text style={[styles.hint, { color: colors.error }]}>{speechError}</Text>
+                ) : null}
+              </View>
+
+              <View style={styles.section}>
+                <Input
+                  label="Описание (необязательно)"
+                  placeholder="Детали задачи..."
+                  value={description}
+                  onChangeText={setDescription}
+                  multiline
+                  numberOfLines={3}
+                  maxLength={500}
+                />
+              </View>
+
+              <View style={styles.section}>
+                <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Когда</Text>
+                <View style={styles.row}>
+                  <TouchableOpacity
+                    style={[
+                      styles.pickerButton,
+                      { backgroundColor: colors.surfaceSecondary, borderColor: colors.border },
+                    ]}
+                    onPress={() => setShowDatePicker(true)}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.pickerIcon}>📅</Text>
+                    <View style={styles.pickerText}>
+                      <Text style={[styles.pickerLabel, { color: colors.textMuted }]}>Дата</Text>
+                      <Text style={[styles.pickerValue, { color: colors.text }]} numberOfLines={1}>
+                        {dateUtils.formatDate(date, 'd MMM, EEE')}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.pickerButton,
+                      { backgroundColor: colors.surfaceSecondary, borderColor: colors.border },
+                    ]}
+                    onPress={() => setShowTimePicker(true)}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.pickerIcon}>🕐</Text>
+                    <View style={styles.pickerText}>
+                      <Text style={[styles.pickerLabel, { color: colors.textMuted }]}>Время</Text>
+                      <Text style={[styles.pickerValue, { color: colors.text }]}>{time}</Text>
+                    </View>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              <View style={styles.section}>
+                <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Повторение</Text>
+                <View style={styles.repeatRow}>
+                  {REPEAT_OPTIONS.map(option => {
+                    const active = repeat === option.value;
+                    return (
+                      <TouchableOpacity
+                        key={option.value || 'none'}
+                        style={[
+                          styles.repeatButton,
+                          {
+                            backgroundColor: active ? `${colors.primary}1F` : colors.surfaceSecondary,
+                            borderColor: active ? colors.primary : colors.border,
+                          },
+                        ]}
+                        onPress={() => setRepeat(option.value)}
+                        activeOpacity={0.8}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: active }}
+                      >
+                        <Text
+                          style={[
+                            styles.repeatLabel,
+                            { color: active ? colors.primary : colors.text },
+                            active && styles.repeatLabelActive,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {option.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+            </ScrollView>
+
+            <View style={[styles.footer, { borderTopColor: colors.divider }]}>
+              <Button
+                title="Отмена"
+                variant="outline"
+                onPress={onClose}
+                style={styles.footerButton}
+              />
+              <Button
+                title={editing ? 'Сохранить' : 'Создать'}
+                variant="primary"
+                onPress={handleSave}
+                loading={saving}
+                style={styles.footerButton}
+              />
             </View>
           </View>
-        </ScrollView>
+        </KeyboardAvoidingView>
 
-        <View style={[
-          styles.modalFooter,
-          { borderTopColor: colors.divider }
-        ]}>
-          <Button
-            title="Отмена"
-            variant="outline"
-            onPress={onClose}
-            style={styles.cancelButton}
-          />
-          <Button
-            title={editing ? 'Сохранить' : 'Создать'}
-            variant="primary"
-            onPress={handleSave}
-            style={styles.saveButton}
-          />
-        </View>
-      </View>
-
-      {showDatePicker && (
-        <DatePickerModal
+        <DateTimePickerSheet
           visible={showDatePicker}
+          mode="date"
+          value={dateValue}
           onClose={() => setShowDatePicker(false)}
-          onConfirm={d => setDate(dateUtils.getDayKey(d))}
-          initialDate={parseISO(date)}
+          onConfirm={selected => setDate(dateUtils.getDayKey(selected))}
         />
-      )}
 
-      {showTimePicker && (
-        <TimePickerModal
+        <DateTimePickerSheet
           visible={showTimePicker}
+          mode="time"
+          value={timeValue}
           onClose={() => setShowTimePicker(false)}
-          onConfirm={t => setTime(t)}
-          initialTime={time}
+          onConfirm={selected => setTime(dateUtils.formatTime(selected))}
         />
-      )}
-    </KeyboardAvoidingView>
-  );
-};
-
-interface DatePickerModalProps {
-  visible: boolean;
-  onClose: () => void;
-  onConfirm: (date: Date) => void;
-  initialDate: Date;
-}
-
-const DatePickerModal: React.FC<DatePickerModalProps> = ({
-  visible,
-  onClose,
-  onConfirm,
-  initialDate,
-}) => {
-  const { colors } = useTheme();
-  const [selectedDate, setSelectedDate] = useState(initialDate);
-
-  if (!visible) return null;
-
-  return (
-    <View style={styles.pickerOverlay} onTouchEnd={onClose}>
-      <View style={[
-        styles.pickerModal,
-        { backgroundColor: colors.surface }
-      ]} onTouchEnd={e => e.stopPropagation()}>
-        <View style={styles.pickerHeader}>
-          <Text style={[
-            styles.pickerTitle,
-            { color: colors.text }
-          ]}>
-            Выберите дату
-          </Text>
-          <TouchableOpacity onPress={onClose} style={styles.pickerClose} activeOpacity={0.7}>
-            <Text style={styles.closeIcon}>✕</Text>
-          </TouchableOpacity>
-        </View>
-        <View style={styles.pickerContent}>
-          <View style={styles.datePicker}>
-            <Text style={{ color: colors.text, textAlign: 'center', padding: Spacing.lg }}>
-              Календарь (используйте нативный пикер в продакшене)
-            </Text>
-          </View>
-        </View>
-        <View style={styles.pickerFooter}>
-          <Button title="Отмена" variant="outline" onPress={onClose} style={styles.pickerCancel} />
-          <Button title="Готово" variant="primary" onPress={() => { onConfirm(selectedDate); onClose(); }} style={styles.pickerConfirm} />
-        </View>
       </View>
-    </View>
-  );
-};
-
-interface TimePickerModalProps {
-  visible: boolean;
-  onClose: () => void;
-  onConfirm: (time: string) => void;
-  initialTime: string;
-}
-
-const TimePickerModal: React.FC<TimePickerModalProps> = ({
-  visible,
-  onClose,
-  onConfirm,
-  initialTime,
-}) => {
-  const { colors } = useTheme();
-  const [selectedTime, setSelectedTime] = useState(initialTime);
-
-  if (!visible) return null;
-
-  return (
-    <View style={styles.pickerOverlay} onTouchEnd={onClose}>
-      <View style={[
-        styles.pickerModal,
-        { backgroundColor: colors.surface }
-      ]} onTouchEnd={e => e.stopPropagation()}>
-        <View style={styles.pickerHeader}>
-          <Text style={[
-            styles.pickerTitle,
-            { color: colors.text }
-          ]}>
-            Выберите время
-          </Text>
-          <TouchableOpacity onPress={onClose} style={styles.pickerClose} activeOpacity={0.7}>
-            <Text style={styles.closeIcon}>✕</Text>
-          </TouchableOpacity>
-        </View>
-        <View style={styles.pickerContent}>
-          <View style={styles.timePicker}>
-            <Text style={{ color: colors.text, textAlign: 'center', padding: Spacing.lg, fontSize: FontSize.xxxl, fontWeight: FontWeight.bold }}>
-              {selectedTime}
-            </Text>
-          </View>
-        </View>
-        <View style={styles.pickerFooter}>
-          <Button title="Отмена" variant="outline" onPress={onClose} style={styles.pickerCancel} />
-          <Button title="Готово" variant="primary" onPress={() => { onConfirm(selectedTime); onClose(); }} style={styles.pickerConfirm} />
-        </View>
-      </View>
-    </View>
+    </Modal>
   );
 };
 
 const styles = StyleSheet.create({
-  modalContainer: {
+  root: {
     flex: 1,
     justifyContent: 'flex-end',
-    backgroundColor: Colors.light.overlay,
+    backgroundColor: 'rgba(0,0,0,0.55)',
   },
-  modal: {
+  keyboardView: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  sheet: {
+    maxHeight: '92%',
     borderTopLeftRadius: BorderRadius.xl,
     borderTopRightRadius: BorderRadius.xl,
-    paddingBottom: Spacing.xl,
-    maxHeight: '90%',
   },
-  modalHeader: {
+  grabber: {
+    alignSelf: 'center',
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    marginTop: Spacing.sm,
+  },
+  header: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.light.divider,
+    paddingTop: Spacing.sm,
+    paddingBottom: Spacing.sm,
   },
-  modalTitle: {
-    fontSize: FontSize.xl,
+  headerTitle: {
+    fontSize: FontSize.lg,
     fontWeight: FontWeight.bold,
   },
   closeButton: {
-    padding: Spacing.xs,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   closeIcon: {
-    fontSize: FontSize.xl,
+    fontSize: FontSize.md,
     fontWeight: FontWeight.bold,
-    color: Colors.light.textMuted,
   },
-  scrollView: {
-    flex: 1,
+  scroll: {
+    flexShrink: 1,
   },
   scrollContent: {
-    padding: Spacing.md,
+    paddingHorizontal: Spacing.md,
+    paddingBottom: Spacing.md,
     gap: Spacing.lg,
-    paddingBottom: Spacing.xl,
   },
   section: {
     gap: Spacing.sm,
   },
   sectionTitle: {
-    fontSize: FontSize.sm,
+    fontSize: FontSize.xs,
     fontWeight: FontWeight.semibold,
-    color: Colors.light.textSecondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
-  typeSelector: {
+  typeRow: {
     flexDirection: 'row',
     gap: Spacing.sm,
   },
   typeButton: {
     flex: 1,
-    flexDirection: 'column',
     alignItems: 'center',
-    paddingVertical: Spacing.md,
-    paddingHorizontal: Spacing.sm,
+    justifyContent: 'center',
+    gap: 2,
+    paddingVertical: Spacing.sm + 2,
+    paddingHorizontal: 2,
     borderRadius: BorderRadius.md,
-    borderWidth: 2,
-    borderColor: Colors.light.border,
-    backgroundColor: Colors.light.surface,
-    gap: Spacing.xs,
+    borderWidth: 1.5,
   },
-  typeButtonLabel: {
+  typeIcon: {
+    fontSize: FontSize.lg,
+  },
+  typeLabel: {
+    fontSize: 11,
+    fontWeight: FontWeight.medium,
+  },
+  typeLabelActive: {
+    fontWeight: FontWeight.bold,
+  },
+  voiceButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.sm,
+    minHeight: 48,
+    paddingHorizontal: Spacing.md,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+  },
+  voiceIcon: {
+    fontSize: FontSize.md,
+  },
+  voiceLabel: {
     fontSize: FontSize.sm,
     fontWeight: FontWeight.medium,
   },
-  inputIcon: {
-    fontSize: FontSize.md,
-  },
-  micButton: {
-    fontSize: FontSize.md,
-    padding: Spacing.xs,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.light.primaryLight,
-  },
-  listeningText: {
+  hint: {
     fontSize: FontSize.xs,
     fontStyle: 'italic',
   },
-  errorText: {
-    fontSize: FontSize.xs,
-  },
-  datetimeRow: {
+  row: {
     flexDirection: 'row',
-    gap: Spacing.md,
+    gap: Spacing.sm,
   },
-  datetimeButton: {
+  pickerButton: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
-    padding: Spacing.md,
+    minHeight: 60,
+    paddingHorizontal: Spacing.md,
     borderRadius: BorderRadius.md,
     borderWidth: 1,
   },
-  datetimeIcon: {
+  pickerIcon: {
     fontSize: FontSize.lg,
   },
-  datetimeLabel: {
-    fontSize: FontSize.xs,
+  pickerText: {
+    flex: 1,
+    gap: 1,
+  },
+  pickerLabel: {
+    fontSize: 11,
     fontWeight: FontWeight.medium,
   },
-  datetimeValue: {
-    fontSize: FontSize.md,
+  pickerValue: {
+    fontSize: FontSize.sm,
     fontWeight: FontWeight.semibold,
   },
-  repeatSelector: {
+  repeatRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: Spacing.sm,
   },
   repeatButton: {
-    flex: 1,
-    minWidth: '45%',
-    paddingVertical: Spacing.sm,
-    paddingHorizontal: Spacing.md,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    backgroundColor: Colors.light.surface,
+    flexBasis: '47%',
+    flexGrow: 1,
     alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 44,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1.5,
   },
-  repeatButtonLabel: {
+  repeatLabel: {
     fontSize: FontSize.sm,
     fontWeight: FontWeight.medium,
   },
-  modalFooter: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-    paddingHorizontal: Spacing.md,
-    paddingTop: Spacing.md,
-    borderTopWidth: 1,
-  },
-  cancelButton: {
-    flex: 1,
-  },
-  saveButton: {
-    flex: 1,
-  },
-  pickerOverlay: {
-    flex: 1,
-    backgroundColor: Colors.light.overlay,
-    justifyContent: 'flex-end',
-  },
-  pickerModal: {
-    borderTopLeftRadius: BorderRadius.xl,
-    borderTopRightRadius: BorderRadius.xl,
-    paddingBottom: Spacing.lg,
-  },
-  pickerHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.light.divider,
-  },
-  pickerTitle: {
-    fontSize: FontSize.lg,
+  repeatLabelActive: {
     fontWeight: FontWeight.bold,
   },
-  pickerClose: {
-    padding: Spacing.xs,
-  },
-  pickerContent: {
-    padding: Spacing.md,
-  },
-  datePicker: {
-    minHeight: 200,
-  },
-  timePicker: {
-    minHeight: 100,
-  },
-  pickerFooter: {
+  footer: {
     flexDirection: 'row',
-    gap: Spacing.md,
+    gap: Spacing.sm,
     paddingHorizontal: Spacing.md,
-    paddingTop: Spacing.md,
+    paddingTop: Spacing.sm,
     borderTopWidth: 1,
-    borderTopColor: Colors.light.divider,
   },
-  pickerCancel: {
-    flex: 1,
-  },
-  pickerConfirm: {
+  footerButton: {
     flex: 1,
   },
 });

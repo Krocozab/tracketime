@@ -1,6 +1,6 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { Colors, Spacing, BorderRadius, FontSize, FontWeight } from '@/constants/colors';
+import { View, Text, StyleSheet } from 'react-native';
+import { Spacing, BorderRadius, FontSize, FontWeight } from '@/constants/colors';
 import { useTheme } from '@/hooks/useTheme';
 import { Button } from './Button';
 
@@ -24,28 +24,15 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   const { colors } = useTheme();
 
   return (
-    <View style={[
-      styles.container,
-      { backgroundColor: colors.background }
-    ]}>
+    <View style={styles.container}>
       {illustration || (
-        <View style={styles.iconWrapper}>
-          <Text style={{ fontSize: 64 }}>{icon}</Text>
+        <View style={[styles.iconWrapper, { backgroundColor: colors.surfaceSecondary }]}>
+          <Text style={{ fontSize: 56 }}>{icon}</Text>
         </View>
       )}
-      <Text style={[
-        styles.title,
-        { color: colors.text }
-      ]}>
-        {title}
-      </Text>
-      <Text style={[
-        styles.message,
-        { color: colors.textSecondary }
-      ]}>
-        {message}
-      </Text>
-      {actionLabel && onAction && (
+      <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
+      <Text style={[styles.message, { color: colors.textSecondary }]}>{message}</Text>
+      {actionLabel && onAction ? (
         <Button
           title={actionLabel}
           variant="primary"
@@ -53,37 +40,36 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
           onPress={onAction}
           style={styles.actionButton}
         />
-      )}
+      ) : null}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: Spacing.xl,
-    gap: Spacing.md,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.xl + Spacing.md,
+    gap: Spacing.sm,
   },
   iconWrapper: {
-    width: 120,
-    height: 120,
+    width: 104,
+    height: 104,
     borderRadius: BorderRadius.full,
-    backgroundColor: Colors.light.surfaceSecondary,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: Spacing.md,
+    marginBottom: Spacing.sm,
   },
   title: {
-    fontSize: FontSize.xl,
+    fontSize: FontSize.lg,
     fontWeight: FontWeight.bold,
     textAlign: 'center',
   },
   message: {
-    fontSize: FontSize.md,
+    fontSize: FontSize.sm,
     textAlign: 'center',
-    lineHeight: 24,
+    lineHeight: 20,
     maxWidth: 280,
   },
   actionButton: {

@@ -1,7 +1,7 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { FilterType } from '@/types/task';
-import { Colors, Spacing, BorderRadius, FontSize, FontWeight } from '@/constants/colors';
+import { Spacing, BorderRadius, FontSize, FontWeight } from '@/constants/colors';
 import { useTheme } from '@/hooks/useTheme';
 
 interface FilterTabsProps {
@@ -10,10 +10,10 @@ interface FilterTabsProps {
   counts: Record<FilterType, number>;
 }
 
-const FILTERS: { key: FilterType; label: string; icon: string }[] = [
-  { key: 'all', label: 'Все', icon: '📋' },
-  { key: 'active', label: 'Активные', icon: '⏳' },
-  { key: 'completed', label: 'Выполненные', icon: '✅' },
+const FILTERS: { key: FilterType; label: string }[] = [
+  { key: 'all', label: 'Все' },
+  { key: 'active', label: 'Активные' },
+  { key: 'completed', label: 'Готово' },
 ];
 
 export const FilterTabs: React.FC<FilterTabsProps> = ({
@@ -24,107 +24,85 @@ export const FilterTabs: React.FC<FilterTabsProps> = ({
   const { colors } = useTheme();
 
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={styles.container}
-    >
+    <View style={[styles.container, { backgroundColor: colors.surfaceSecondary }]}>
       {FILTERS.map(filter => {
         const isActive = activeFilter === filter.key;
         const count = counts[filter.key] || 0;
-        
+
         return (
           <TouchableOpacity
             key={filter.key}
             style={[
               styles.tab,
-              isActive && styles.tabActive,
-              { backgroundColor: isActive ? colors.primary : colors.surfaceSecondary },
+              isActive && { backgroundColor: colors.surface },
             ]}
             onPress={() => onFilterChange(filter.key)}
-            activeOpacity={0.8}
+            activeOpacity={0.7}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: isActive }}
           >
-            <View style={styles.tabContent}>
-              <Text style={[
-                styles.tabIcon,
-                { color: isActive ? '#FFFFFF' : colors.text }
-              ]}>
-                {filter.icon}
-              </Text>
-              <Text style={[
-                styles.tabLabel,
-                { color: isActive ? '#FFFFFF' : colors.text }
-              ]}>
-                {filter.label}
-              </Text>
-              {count > 0 && (
-                <View style={[
+            <Text
+              style={[
+                styles.label,
+                { color: isActive ? colors.text : colors.textSecondary },
+                isActive && styles.labelActive,
+              ]}
+              numberOfLines={1}
+            >
+              {filter.label}
+            </Text>
+            {count > 0 ? (
+              <View
+                style={[
                   styles.badge,
-                  { backgroundColor: isActive ? 'rgba(255,255,255,0.3)' : colors.primaryLight }
-                ]}>
-                  <Text style={[
-                    styles.badgeText,
-                    { color: isActive ? '#FFFFFF' : colors.primary }
-                  ]}>
-                    {count}
-                  </Text>
-                </View>
-              )}
-            </View>
+                  { backgroundColor: isActive ? colors.primary : colors.border },
+                ]}
+              >
+                <Text style={[styles.badgeText, { color: isActive ? '#FFFFFF' : colors.textSecondary }]}>
+                  {count}
+                </Text>
+              </View>
+            ) : null}
           </TouchableOpacity>
         );
       })}
-    </ScrollView>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
-    gap: Spacing.sm,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.xs,
+    padding: 4,
+    borderRadius: BorderRadius.md + 2,
+    gap: 2,
   },
   tab: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    borderRadius: BorderRadius.full,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    minWidth: 80,
     justifyContent: 'center',
-  },
-  tabActive: {
-    borderColor: Colors.light.primary,
-    shadowColor: Colors.light.primary,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  tabContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: Spacing.xs,
+    minHeight: 40,
+    paddingHorizontal: Spacing.xs,
+    borderRadius: BorderRadius.md,
   },
-  tabIcon: {
-    fontSize: FontSize.md,
-  },
-  tabLabel: {
+  label: {
     fontSize: FontSize.sm,
     fontWeight: FontWeight.medium,
   },
+  labelActive: {
+    fontWeight: FontWeight.bold,
+  },
   badge: {
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 2,
-    borderRadius: BorderRadius.full,
     minWidth: 20,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: BorderRadius.full,
     alignItems: 'center',
   },
   badgeText: {
-    fontSize: FontSize.xs,
+    fontSize: 11,
     fontWeight: FontWeight.bold,
   },
 });

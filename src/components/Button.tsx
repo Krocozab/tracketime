@@ -1,6 +1,6 @@
 import React from 'react';
 import { TouchableOpacity, Text, View, StyleSheet } from 'react-native';
-import { Colors, Spacing, BorderRadius, FontSize, FontWeight } from '@/constants/colors';
+import { Spacing, BorderRadius, FontSize, FontWeight } from '@/constants/colors';
 import { useTheme } from '@/hooks/useTheme';
 
 interface ButtonProps {
@@ -27,19 +27,10 @@ export const Button: React.FC<ButtonProps> = ({
   const { colors } = useTheme();
   const isDisabled = disabled || loading;
 
-  const baseStyles = {
-    borderRadius: BorderRadius.md,
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    justifyContent: 'center' as const,
-    gap: Spacing.sm,
-    width: fullWidth ? '100%' : undefined,
-  };
-
   const sizeStyles: Record<string, any> = {
-    sm: { paddingVertical: Spacing.xs, paddingHorizontal: Spacing.md },
-    md: { paddingVertical: Spacing.sm, paddingHorizontal: Spacing.lg },
-    lg: { paddingVertical: Spacing.md, paddingHorizontal: Spacing.xl },
+    sm: { minHeight: 40, paddingHorizontal: Spacing.md },
+    md: { minHeight: 48, paddingHorizontal: Spacing.lg },
+    lg: { minHeight: 54, paddingHorizontal: Spacing.xl },
   };
 
   const variantStyles: Record<string, { container: any; text: any }> = {
@@ -52,15 +43,15 @@ export const Button: React.FC<ButtonProps> = ({
       text: { color: '#FFFFFF' },
     },
     outline: {
-      container: { backgroundColor: 'transparent', borderWidth: 2, borderColor: colors.primary },
-      text: { color: colors.primary },
+      container: { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: colors.border },
+      text: { color: colors.text },
     },
     ghost: {
       container: { backgroundColor: 'transparent' },
       text: { color: colors.primary },
     },
     danger: {
-      container: { backgroundColor: colors.error },
+      container: { backgroundColor: '#DC2626' },
       text: { color: '#FFFFFF' },
     },
   };
@@ -71,34 +62,34 @@ export const Button: React.FC<ButtonProps> = ({
   return (
     <TouchableOpacity
       style={[
-        baseStyles,
+        styles.base,
         variantStyle.container,
         sizeStyle,
-        isDisabled && { opacity: 0.5 },
+        fullWidth && styles.fullWidth,
+        isDisabled && styles.disabled,
         style,
       ]}
       disabled={isDisabled}
       activeOpacity={0.8}
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: isDisabled }}
     >
       {loading ? (
         <View
-          style={{
-            width: 20,
-            height: 20,
-            borderRadius: 10,
-            borderWidth: 2,
-            borderColor: variant === 'outline' || variant === 'ghost' ? colors.primary : '#FFFFFF',
-            borderTopColor: 'transparent',
-          }}
+          style={[
+            styles.spinner,
+            { borderColor: variant === 'outline' || variant === 'ghost' ? colors.primary : '#FFFFFF' },
+          ]}
         />
       ) : (
         <Text
           style={[
-            { fontWeight: FontWeight.semibold },
+            styles.text,
             variantStyle.text,
             { fontSize: size === 'sm' ? FontSize.sm : size === 'lg' ? FontSize.lg : FontSize.md },
           ]}
+          numberOfLines={1}
         >
           {title}
         </Text>
@@ -106,3 +97,29 @@ export const Button: React.FC<ButtonProps> = ({
     </TouchableOpacity>
   );
 };
+
+const styles = StyleSheet.create({
+  base: {
+    borderRadius: BorderRadius.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.sm,
+  },
+  fullWidth: {
+    width: '100%',
+  },
+  disabled: {
+    opacity: 0.5,
+  },
+  text: {
+    fontWeight: FontWeight.semibold,
+  },
+  spinner: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderTopColor: 'transparent',
+  },
+});

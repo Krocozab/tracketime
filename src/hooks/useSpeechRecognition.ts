@@ -1,109 +1,119 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition';
+
+type Subscription = { remove: () => void };
 
 export function useSpeechRecognition() {
   const [isListening, setIsListening] = useState(false);
   const [transcript, setTranscript] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [isAvailable, setIsAvailable] = useState(false);
+  const [isAvailable, setIsAvailable] = useState(true);
   const [permissionsGranted, setPermissionsGranted] = useState(false);
 
-  useEffect(() => {
-    let mounted = true;
-    const check = async () => {
+  const subscriptions = useRef<Subscription[]>([]);
+  const mounted = useRef(true);
+
+  const clearSubscriptions = useCallback(() => {
+    subscriptions.current.forEach(sub => {
       try {
-        const available = await ExpoSpeechRecognitionModule.isRecognitionAvailable();
-        if (mounted) {
-          setIsAvailable(available);
-          
-          if (available) {
-            const permissions = await ExpoSpeechRecognitionModule.getPermissionsAsync();
-            setPermissionsGranted(permissions.granted === true);
-          }
-        }
-      } catch (e) {
-        if (mounted) {
-          setIsAvailable(false);
-          setPermissionsGranted(false);
-        }
+        sub.remove();
+      } catch {
+        // already removed
+      }
+    });
+    subscriptions.current = [];
+  }, []);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      clearSubscriptions();
+      try {
+        ExpoSpeechRecognitionModule.abort();
+      } catch {
+        // ignore
       }
     };
-    check();
-    return () => { mounted = false; };
-  }, []);
+  }, [clearSubscriptions]);
 
   const requestPermissions = useCallback(async () => {
     try {
       const permissions = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
       const granted = permissions.granted === true;
-      setPermissionsGranted(granted);
+      if (mounted.current) setPermissionsGranted(granted);
       return granted;
-    } catch (e) {
-      setPermissionsGranted(false);
+    } catch {
+      if (mounted.current) setPermissionsGranted(false);
       return false;
     }
   }, []);
 
-  const startListening = useCallback(async (options?: any) => {
-    if (!isAvailable) {
-      setError('Распознавание речи недоступно на этом устройстве');
-      return;
-    }
-
-    if (!permissionsGranted) {
-      const granted = await requestPermissions();
-      if (!granted) {
-        setError('Нет разрешения на использование микрофона');
-        return;
-      }
-    }
+  const startListening = useCallback(async () => {
+    setError(null);
 
     try {
-      setError(null);
+      const available = await ExpoSpeechRecognitionModule.isRecognitionAvailable();
+      if (mounted.current) setIsAvailable(available);
+      if (!available) {
+        setError('Распознавание речи недоступно на этом устройстве');
+        return;
+      }
+
+      let granted = permissionsGranted;
+      if (!granted) {
+        granted = await requestPermissions();
+      }
+      if (!granted) {
+        setError('Нужно разрешение на использование микрофона');
+        return;
+      }
+
+      clearSubscriptions();
       setTranscript('');
-      
-      const subscription = ExpoSpeechRecognitionModule.addListener('result', ({ results }: any) => {
-        if (results.length > 0) {
-          setTranscript(results[0].transcript);
-        }
-      });
 
-      const errorSubscription = ExpoSpeechRecognitionModule.addListener('error', ({ error }: any) => {
-        setError(`Ошибка распознавания: ${error.message || error.error}`);
-        setIsListening(false);
-      });
-
-      const endSubscription = ExpoSpeechRecognitionModule.addListener('end', () => {
-        setIsListening(false);
-      });
+      subscriptions.current = [
+        ExpoSpeechRecognitionModule.addListener('result', (event: any) => {
+          const text = event?.results?.[0]?.transcript;
+          if (typeof text === 'string' && mounted.current) {
+            setTranscript(text);
+          }
+        }),
+        ExpoSpeechRecognitionModule.addListener('error', (event: any) => {
+          if (!mounted.current) return;
+          setError(event?.message || 'Не удалось распознать речь');
+          setIsListening(false);
+        }),
+        ExpoSpeechRecognitionModule.addListener('end', () => {
+          if (mounted.current) setIsListening(false);
+        }),
+      ];
 
       await ExpoSpeechRecognitionModule.start({
         lang: 'ru-RU',
         interimResults: true,
         continuous: false,
-        ...options,
+        requiresOnDeviceRecognition: false,
+        addsPunctuation: true,
       });
-      
-      setIsListening(true);
 
-      return () => {
-        subscription.remove();
-        errorSubscription.remove();
-        endSubscription.remove();
-      };
+      if (mounted.current) setIsListening(true);
     } catch (e) {
-      setError('Не удалось запустить распознавание речи');
-      setIsListening(false);
+      console.warn('Speech recognition failed to start:', e);
+      if (mounted.current) {
+        setError('Не удалось запустить распознавание речи');
+        setIsListening(false);
+      }
     }
-  }, [isAvailable, permissionsGranted, requestPermissions]);
+  }, [permissionsGranted, requestPermissions, clearSubscriptions]);
 
   const stopListening = useCallback(async () => {
     try {
       await ExpoSpeechRecognitionModule.stop();
-    } catch (e) {
-      // Ignore stop errors
+    } catch {
+      // ignore stop errors
     }
-    setIsListening(false);
+    if (mounted.current) setIsListening(false);
   }, []);
 
   const clearTranscript = useCallback(() => {

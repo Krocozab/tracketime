@@ -1,32 +1,38 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, RefreshControl, Platform, TouchableOpacity } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import {
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { useRouter } from 'expo-router';
-import { Task, FilterType } from '@/types/task';
-import { Colors, Spacing, FontSize, FontWeight } from '@/constants/colors';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Task } from '@/types/task';
+import { Spacing, FontSize } from '@/constants/colors';
 import { useTheme } from '@/hooks/useTheme';
 import { useTasks } from '@/hooks/useTasks';
-import { useSettings } from '@/hooks/useSettings';
 import { notifications } from '@/utils/notifications';
 import { Header } from '@/components/Header';
 import { TaskItem } from '@/components/TaskItem';
 import { FilterTabs } from '@/components/FilterTabs';
-import { StatsCard } from '@/components/StatsCard';
+import { ProgressCard } from '@/components/ProgressCard';
 import { EmptyState } from '@/components/EmptyState';
-import { Button } from '@/components/Button';
-import { TaskModal } from '@/components/TaskModal';
+import { TaskModal, TaskModalProps } from '@/components/TaskModal';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { dateUtils } from '@/utils/date';
 
 export default function HomeScreen() {
   const router = useRouter();
-  const { colors, themeMode } = useTheme();
-  const { settings, loading: settingsLoading } = useSettings();
+  const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
   const {
-    tasks,
     filter,
     setFilter,
     loading,
     getFilteredTasks,
-    getStats,
+    getFilterCounts,
     toggleCompletion,
     deleteTask,
     refresh,
@@ -35,97 +41,94 @@ export default function HomeScreen() {
   } = useTasks();
 
   const [modalVisible, setModalVisible] = useState(false);
+  const [modalKey, setModalKey] = useState(0);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [showFab, setShowFab] = useState(true);
 
   const filteredTasks = getFilteredTasks();
-  const stats = getStats();
+  const counts = getFilterCounts();
+  const completionRate = counts.all > 0 ? Math.round((counts.completed / counts.all) * 100) : 0;
 
-  const filterCounts = {
-    all: tasks.filter(t => dateUtils.getStartOfDay(t.scheduledFor) <= dateUtils.getEndOfDay(new Date()) || t.completed).length,
-    active: tasks.filter(t => !t.completed && dateUtils.getStartOfDay(t.scheduledFor) <= dateUtils.getEndOfDay(new Date())).length,
-    completed: tasks.filter(t => t.completed).length,
-  };
-
-  const handleRefresh = async () => {
+  const handleRefresh = useCallback(async () => {
     setRefreshing(true);
-    await refresh();
-    await notifications.rescheduleAllTasks();
-    setRefreshing(false);
-  };
+    try {
+      await refresh();
+      await notifications.rescheduleAllTasks();
+    } catch (error) {
+      console.warn('Refresh failed:', error);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refresh]);
 
-  const handleAddTask = () => {
+  const handleAddTask = useCallback(() => {
     setEditingTask(null);
+    setModalKey(key => key + 1);
     setModalVisible(true);
-  };
+  }, []);
 
-  const handleEditTask = (task: Task) => {
+  const handleEditTask = useCallback((task: Task) => {
     setEditingTask(task);
+    setModalKey(key => key + 1);
     setModalVisible(true);
-  };
+  }, []);
 
-  const handleSaveTask = async (taskData: Omit<Task, 'id' | 'createdAt' | 'completed' | 'completedAt'>) => {
+  const handleSaveTask: TaskModalProps['onSave'] = async taskData => {
     if (editingTask) {
       await updateTask({ ...editingTask, ...taskData });
     } else {
       await addTask(taskData);
     }
-    setModalVisible(false);
     setEditingTask(null);
   };
 
-  const handleToggleComplete = async (taskId: string) => {
-    await toggleCompletion(taskId);
-  };
-
-  const handleDelete = async (taskId: string) => {
-    await deleteTask(taskId);
-  };
-
-  const handleFabPress = () => {
-    handleAddTask();
-  };
-
-  const handleSettingsPress = () => {
-    router.push('/settings');
-  };
-
-  // Scroll handling for FAB
-  const handleScroll = useCallback((event: any) => {
-    const offset = event.nativeEvent.contentOffset.y;
-    setShowFab(offset < 100);
+  const handleCloseModal = useCallback(() => {
+    setModalVisible(false);
+    setEditingTask(null);
   }, []);
 
-  if (loading || settingsLoading) {
+  const handleConfirmDelete = useCallback(async () => {
+    const target = taskToDelete;
+    setTaskToDelete(null);
+    if (target) {
+      await deleteTask(target.id);
+    }
+  }, [deleteTask, taskToDelete]);
+
+  if (loading) {
     return (
-      <View style={[
-        styles.loadingContainer,
-        { backgroundColor: colors.background }
-      ]}>
-        <Text style={[
-          styles.loadingText,
-          { color: colors.textSecondary }
-        ]}>
-          Загрузка...
-        </Text>
+      <View style={[styles.loadingContainer, { backgroundColor: colors.background }]}>
+        <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Загрузка...</Text>
       </View>
     );
   }
 
+  const emptyCopy = {
+    all: {
+      icon: '📋',
+      title: 'Задач на сегодня нет',
+      message: 'Добавьте первую задачу или привычку — это займёт пару секунд',
+    },
+    active: {
+      icon: '🎉',
+      title: 'Всё выполнено!',
+      message: 'На сегодня активных задач не осталось',
+    },
+    completed: {
+      icon: '✅',
+      title: 'Пока ничего не выполнено',
+      message: 'Отмечайте задачи галочкой, и они появятся здесь',
+    },
+  }[filter];
+
   return (
-    <View style={[
-      styles.container,
-      { backgroundColor: colors.background }
-    ]}>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
       <Header
         title="Сегодня"
-        subtitle={dateUtils.formatDate(new Date(), 'EEEE, d MMMM')}
-        rightAction={
-          <TouchableOpacity onPress={handleSettingsPress} style={styles.headerButton} activeOpacity={0.7}>
-            <Text style={styles.headerIcon}>⚙️</Text>
-          </TouchableOpacity>
-        }
+        subtitle={capitalize(dateUtils.formatDate(new Date(), 'EEEE, d MMMM'))}
+        rightAction={<Text style={styles.headerIcon}>⚙️</Text>}
+        onRightPress={() => router.push('/settings')}
       />
 
       <ScrollView
@@ -135,63 +138,29 @@ export default function HomeScreen() {
             refreshing={refreshing}
             onRefresh={handleRefresh}
             colors={[colors.primary]}
+            tintColor={colors.primary}
             progressBackgroundColor={colors.surface}
           />
         }
-        onScroll={handleScroll}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: 120 + insets.bottom }]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Stats Cards */}
-        <View style={styles.statsContainer}>
-          <StatsCard
-            label="Всего задач"
-            value={stats.total}
-            icon="📋"
-            color={colors.primary}
-            trend={stats.total > 0 ? { value: Math.round((stats.completed / stats.total) * 100), label: 'выполнено' } : undefined}
-          />
-          <StatsCard
-            label="Выполнено"
-            value={stats.completed}
-            icon="✅"
-            color={colors.success}
-          />
-          <StatsCard
-            label="Осталось"
-            value={stats.pending}
-            icon="⏳"
-            color={colors.warning}
-          />
-        </View>
-
-        {/* Filter Tabs */}
-        <FilterTabs
-          activeFilter={filter}
-          onFilterChange={setFilter}
-          counts={filterCounts}
+        <ProgressCard
+          total={counts.all}
+          completed={counts.completed}
+          pending={counts.active}
+          rate={completionRate}
         />
 
-        {/* Tasks List */}
+        <FilterTabs activeFilter={filter} onFilterChange={setFilter} counts={counts} />
+
         {filteredTasks.length === 0 ? (
           <EmptyState
-            icon={filter === 'completed' ? '✅' : filter === 'active' ? '⏳' : '📋'}
-            title={
-              filter === 'completed'
-                ? 'Пока нет выполненных задач'
-                : filter === 'active'
-                ? 'Нет активных задач на сегодня'
-                : 'Задач на сегодня нет'
-            }
-            message={
-              filter === 'completed'
-                ? 'Выполните несколько задач, и они появятся здесь'
-                : filter === 'active'
-                ? 'Все задачи на сегодня выполнены! 🎉'
-                : 'Добавьте первую задачу или привычку'
-            }
-            actionLabel={filter !== 'completed' ? 'Добавить задачу' : undefined}
-            onAction={filter !== 'completed' ? handleAddTask : undefined}
+            icon={emptyCopy.icon}
+            title={emptyCopy.title}
+            message={emptyCopy.message}
+            actionLabel={filter === 'completed' ? undefined : 'Добавить задачу'}
+            onAction={filter === 'completed' ? undefined : handleAddTask}
           />
         ) : (
           <View style={styles.tasksList}>
@@ -199,45 +168,52 @@ export default function HomeScreen() {
               <TaskItem
                 key={task.id}
                 task={task}
-                onToggle={() => handleToggleComplete(task.id)}
+                onToggle={() => toggleCompletion(task.id)}
                 onPress={() => handleEditTask(task)}
-                onDelete={() => handleDelete(task.id)}
-                showDelete={true}
+                onDelete={() => setTaskToDelete(task)}
+                showDelete
               />
             ))}
           </View>
         )}
-
-        <View style={styles.bottomSpacer} />
       </ScrollView>
 
-      {/* FAB */}
-      {showFab && (
-        <TouchableOpacity
-          style={[
-            styles.fab,
-            { backgroundColor: colors.primary }
-          ]}
-          onPress={handleFabPress}
-          activeOpacity={0.9}
-        >
-          <Text style={styles.fabIcon}>+</Text>
-        </TouchableOpacity>
-      )}
+      <TouchableOpacity
+        style={[styles.fab, { backgroundColor: colors.primary, bottom: insets.bottom + 20 }]}
+        onPress={handleAddTask}
+        activeOpacity={0.85}
+        accessibilityRole="button"
+        accessibilityLabel="Добавить задачу"
+      >
+        <View style={styles.plusHorizontal} />
+        <View style={styles.plusVertical} />
+      </TouchableOpacity>
 
-      {/* Task Modal */}
       <TaskModal
+        key={modalKey}
         visible={modalVisible}
-        onClose={() => {
-          setModalVisible(false);
-          setEditingTask(null);
-        }}
+        onClose={handleCloseModal}
         onSave={handleSaveTask}
         initialTask={editingTask}
         editing={!!editingTask}
       />
+
+      <ConfirmDialog
+        visible={!!taskToDelete}
+        title="Удалить задачу?"
+        message={taskToDelete ? `«${taskToDelete.title}» будет удалена без возможности восстановления.` : undefined}
+        confirmLabel="Удалить"
+        destructive
+        onCancel={() => setTaskToDelete(null)}
+        onConfirm={handleConfirmDelete}
+      />
     </View>
   );
+}
+
+function capitalize(value: string): string {
+  if (!value) return value;
+  return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
 const styles = StyleSheet.create({
@@ -252,48 +228,46 @@ const styles = StyleSheet.create({
   loadingText: {
     fontSize: FontSize.md,
   },
+  headerIcon: {
+    fontSize: FontSize.xl,
+  },
   scrollView: {
     flex: 1,
   },
   scrollContent: {
     paddingHorizontal: Spacing.md,
     paddingTop: Spacing.md,
-    gap: Spacing.lg,
-  },
-  statsContainer: {
-    flexDirection: 'row',
     gap: Spacing.md,
   },
   tasksList: {
-    gap: Spacing.md,
-  },
-  bottomSpacer: {
-    height: 100,
-  },
-  headerButton: {
-    padding: Spacing.xs,
-  },
-  headerIcon: {
-    fontSize: FontSize.lg,
+    gap: Spacing.sm,
   },
   fab: {
     position: 'absolute',
-    bottom: Spacing.xl,
-    right: Spacing.xl,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    right: 20,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: Colors.light.shadow,
+    shadowColor: '#000000',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
+    shadowOpacity: 0.25,
     shadowRadius: 8,
     elevation: 8,
   },
-  fabIcon: {
-    fontSize: FontSize.xxxl,
-    fontWeight: FontWeight.bold,
-    color: '#FFFFFF',
+  plusHorizontal: {
+    position: 'absolute',
+    width: 24,
+    height: 2.5,
+    borderRadius: 2,
+    backgroundColor: '#FFFFFF',
+  },
+  plusVertical: {
+    position: 'absolute',
+    width: 2.5,
+    height: 24,
+    borderRadius: 2,
+    backgroundColor: '#FFFFFF',
   },
 });
